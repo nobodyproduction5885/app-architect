@@ -1,0 +1,18 @@
+#!/bin/sh
+# ~/.githooks/pre-commit
+# Prevent accidental commits of large files (default threshold 500KB)
+maxsize=500000 # 500KB
+# Note: this script assumes it runs in a POSIX shell (Git for Windows / WSL / macOS)
+for file in $(git diff --cached --name-only); do
+    # If file was deleted, skip
+    if [ ! -f "$file" ]; then
+        continue
+    fi
+    size=$(wc -c <"$file")
+    if [ "$size" -gt "$maxsize" ]; then
+        echo "❌ File too big: $file ($size bytes)"
+        echo "If this is expected, add the path to .gitignore or use LFS."
+        exit 1
+    fi
+done
+exit 0

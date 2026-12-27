@@ -1,0 +1,116 @@
+# OS
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Icon?
+*.lnk
+
+# Temp files
+*.tmp
+*.temp
+*.swp
+*.swo
+*.bak
+*.orig
+*.log
+*.lock
+*.pid
+
+# Cache folders
+.cache/
+tmp/
+temp/
+logs/
+
+# VSCode
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/tasks.json
+
+# JetBrains / PyCharm
+.idea/
+*.iml
+
+# VS / Rider
+.vs/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+.env/
+.env.*.backup
+.pytest_cache/
+.mypy_cache/
+.dmypy.json
+coverage.xml
+htmlcov/
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.next/
+out/
+dist/
+coverage/
+.eslintcache
+
+# ML / Data
+*.ipynb_checkpoints
+.ipynb_checkpoints/
+*.h5
+*.pt
+*.pth
+*.ckpt
+models/
+datasets/
+lightning_logs/
+wandb/
+mlruns/
+
+# Media / binary avoidance
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.mp4
+*.mov
+*.avi
+*.zip
+*.tar
+*.gz
+
+# Secrets
+*.env
+.env.*
+*.key
+*.pem
+*.crt
+*.p12
+*.keystore
+*.credentials
+*.secret
+secret.*
+secrets/*
+vault/*
+
+# Docker / devcontainer
+*.pid
+docker-data/
+.docker/
+devcontainers.json
+
+# Build artifacts
+build/
+target/
+bin/
+obj/
+.cache/
+firebase-debug.log

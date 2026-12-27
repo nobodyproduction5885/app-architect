@@ -1,0 +1,9 @@
+# <type>: <concise summary>
+# types: feat, fix, docs, style, refactor, test, chore, perf, security
+# Example: feat(api): add job queue for async processing
+
+# Description:
+#  - What changed & why?
+#  - User impact?
+
+# Ticket / Issue:

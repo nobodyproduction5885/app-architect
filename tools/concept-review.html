@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'none'; connect-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Architect — Private Concept Review</title>
+<style>
+:root{font-family:system-ui,sans-serif;color-scheme:light dark;line-height:1.55}
+body{margin:0 auto;max-width:1000px;padding:1.5rem}
+header,section{margin:1rem 0 2rem}
+h1{font-size:1.8rem}
+.notice{border:1px solid #987e40;padding:1rem;border-radius:.5rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:1rem}
+article{border:1px solid #8888;border-radius:.6rem;padding:1rem}
+svg{width:100%;max-height:440px;border:1px solid #8888;background:#f6f7f8}
+label{display:block;margin:1rem 0;font-weight:600}
+input[type=file]{display:block;margin:.5rem 0;max-width:100%}
+button{padding:.6rem 1rem;cursor:pointer}
+[hidden]{display:none!important}
+:focus-visible{outline:3px solid #1462be;outline-offset:3px}
+small,.muted{opacity:.8}
+</style>
+</head>
+<body>
+<header>
+<h1>Architect — local concept reviewer</h1>
+<p class="notice">Private, read-only reviewer. No network calls, uploads, approvals, CAD precision, engineering review or automatic file writes. Source proposals are conceptual, not construction documents. You must run the Rust contract validator separately.</p>
+</header>
+<main>
+<section aria-labelledby="compare-title">
+<h2 id="compare-title">1. Compare procedural options</h2>
+<label>Choose the JSON produced by <code>app-architect compare-concepts</code>
+<input id="comparisons" type="file" accept=".json,application/json"></label>
+<p id="comparison-status" role="status">No comparison loaded.</p>
+<div class="grid" id="options"></div>
+<p id="selection" role="status">Choose a candidate after reviewing its warnings; selection does not approve or export anything.</p>
+</section>
+<section aria-labelledby="foot-title">
+<h2 id="foot-title">2. Inspect an exported concept</h2>
+<label>Choose a v1 JSON artifact produced by <code>app-architect export-contract</code>
+<input id="contract" type="file" accept=".json,application/json"></label>
+<p id="contract-status" role="status">No contract loaded.</p>
+<svg id="preview" role="img" aria-label="Read-only conceptual room rectangles" viewBox="0 0 100 100"></svg>
+<div id="rooms"></div>
+<div id="warnings"></div>
+<p class="muted">Only one conceptual 2D level is represented, even if the brief requests additional floors. Suggested adjacency and circulation are not solved. No geometry is transferred to a CAD tool.</p>
+</section>
+<section aria-labelledby="brief-heading">
+<h2 id="brief-heading">3. Edit a private conceptual brief</h2>
+<p>Load a local design-intent JSON. Only a new explicit download changes any artifact; the original file is untouched. Export this new brief for the Rust CLI to generate and validate options.</p>
+<label>Choose local design intent JSON<input id="brief-file" type="file" accept=".json,application/json"></label>
+<p id="brief-status" role="status">No brief loaded.</p>
+<div id="brief-editor" hidden>
+<label>Project name<input id="brief-name" maxlength="200"></label>
+<label>Concept style (must match the Rust enum)
+<select id="brief-style"><option>Modern</option><option>Traditional</option><option>Industrial</option><option>Minimalist</option><option>Contemporary</option><option>Colonial</option><option>Mediterranean</option></select></label>
+<label>Target area, square meters<input id="brief-area" type="number" min="1" step="any"></label>
+<label>Requested floors<input id="brief-floors" type="number" min="1" max="100" step="1"></label>
+<label>Named rooms<input id="brief-room-count" type="number" min="1" max="2000" step="1"></label>
+<label>Illustrative budget in USD (optional)<input id="brief-budget" type="number" min="0" step="any"></label>
+<label>Free-text goals, one per line<textarea id="brief-constraints" rows="4"></textarea></label>
+<div id="brief-spaces"></div>
+<div id="floor-summary" role="status" aria-live="polite"></div>
+<p>Review edited fields before exporting. Undo and redo affect this temporary browser-memory brief only.</p>
+<button id="brief-undo" type="button" disabled>Undo brief edit</button>
+<button id="brief-redo" type="button" disabled>Redo brief edit</button>
+<button id="brief-export" type="button">Download edited brief JSON (no overwrite of source)</button>
+<p>The editor preserves declared IDs and relationship preferences but does not solve them, alter CAD, or independently certify design feasibility.</p>
+</div>
+</section>
+</main>
+<script>
+'use strict';
+function validateComparison(raw){
+ if(!Array.isArray(raw)||raw.length!==3)throw Error('Expected three procedural variants');
+ const ids=new Set();
+ return raw.map((item)=>{
+  if(!item||!Number.isSafeInteger(item.variant_index)||item.variant_index<0||item.variant_index>2||ids.has(item.variant_index))throw Error('Invalid option identity');
+  ids.add(item.variant_index);
+  if(!Number.isFinite(item.room_area_sqm)||!Number.isFinite(item.illustrative_cost_usd)||!Number.isFinite(item.heuristic_fit_score)||!Number.isFinite(item.overlap_pair_count)||!item.constraint_coverage||!Array.isArray(item.warnings))throw Error('Missing numerical or warning evidence');
+  return item;
+ }).sort((a,b)=>a.variant_index-b.variant_index);
+}
+function validateConcept(data){
+ if(!data||data.schema_version!==1||data.kind!=='concept_proposal'||data.approval_state!=='proposal_only')throw Error('Only unapproved concept proposal v1 is supported');
+ const p=data.proposal,r=data.review;
+ if(!p||p.geometry_unit!=='mm'||p.represented_floors!==1||!r||r.requires_review!==true||r.fabrication_ready!==false||r.structural_safety_checked!==false||r.code_compliance_checked!==false)throw Error('Unapproved, single-level millimeter contract required');
+ if(!Array.isArray(data.rooms)||!data.rooms.length||data.rooms.length>200||!Array.isArray(data.warnings))throw Error('Invalid room/warning count');
+ const seen=new Set();
+ for(const room of data.rooms){
+  if(!room||typeof room.id!=='string'||!room.id||seen.has(room.id)||room.level_index!==0)throw Error('Invalid room identity/level');
+  seen.add(room.id);
+  if([room.x_mm,room.y_mm,room.width_mm,room.height_mm,room.area_sqm].some(x=>!Number.isFinite(x))||room.width_mm<=0||room.height_mm<=0||Math.abs(room.x_mm)>1e9||Math.abs(room.y_mm)>1e9||room.width_mm>1e9||room.height_mm>1e9)throw Error('Invalid or excessive room dimensions');
+  const expected=room.width_mm*room.height_mm/1e6;
+  if(Math.abs(expected-room.area_sqm)>Math.max(.01,expected*.000001))throw Error('Room area differs from its rectangle');
+ }
+ return data;
+}
+const el=(name,text)=>{const node=document.createElement(name);node.textContent=String(text);return node;};
+async function readJson(file){
+ if(!file||file.size>1048576)throw Error('Choose a local JSON file no larger than 1 MiB');
+ return JSON.parse(await file.text());
+}
+document.getElementById('comparisons').addEventListener('change',async(event)=>{
+ const target=document.getElementById('options'),status=document.getElementById('comparison-status'),selected=document.getElementById('selection');
+ target.replaceChildren();selected.textContent='No option selected.';
+ try{
+  const options=validateComparison(await readJson(event.target.files[0]));
+  for(const item of options){
+   const card=el('article',''),heading=el('h3',item.proposal_name||'Variant '+item.variant_index);
+   card.append(heading,el('p','Illustrative cost: $'+item.illustrative_cost_usd+'; room area: '+item.room_area_sqm+' sqm; overlaps: '+item.overlap_pair_count),
+    el('p','Heuristic fit: '+item.heuristic_fit_score+' (not confidence).'));
+   const list=el('ul','');for(const warning of item.warnings.slice(0,50))list.append(el('li',warning));
+   const notice=item.constraint_coverage?.nonapproval_notice||'Constraint coverage requires separate review';
+   card.append(list,el('p',notice));
+   const button=el('button','Select variant '+item.variant_index+' for later manual export');
+   button.type='button';button.addEventListener('click',()=>selected.textContent='Selected index '+item.variant_index+'. Use the Rust export-contract CLI with this index and the original brief. This page does not change your files or approve construction.');
+   card.append(button);target.append(card);
+  }
+  status.textContent='Three unapproved procedural options loaded.';
+ }catch(error){status.textContent='Import refused: '+error.message;}
+});
+document.getElementById('contract').addEventListener('change',async(event)=>{
+ const status=document.getElementById('contract-status'),plot=document.getElementById('preview');
+ const list=document.getElementById('rooms'),warnings=document.getElementById('warnings');
+ plot.replaceChildren();list.replaceChildren();warnings.replaceChildren();
+ try{
+  const data=validateConcept(await readJson(event.target.files[0]));
+  const minX=Math.min(...data.rooms.map(r=>r.x_mm)), minY=Math.min(...data.rooms.map(r=>r.y_mm));
+  const maxX=Math.max(...data.rooms.map(r=>r.x_mm+r.width_mm)),maxY=Math.max(...data.rooms.map(r=>r.y_mm+r.height_mm));
+  const width=Math.max(1,maxX-minX),height=Math.max(1,maxY-minY);
+  plot.setAttribute('viewBox',[minX-500,minY-500,width+1000,height+1000].join(' '));
+  const roomList=el('ul','');
+  for(const room of data.rooms){
+   const rectangle=document.createElementNS('http://www.w3.org/2000/svg','rect');
+   rectangle.setAttribute('x',String(room.x_mm));rectangle.setAttribute('y',String(room.y_mm));
+   rectangle.setAttribute('width',String(room.width_mm));rectangle.setAttribute('height',String(room.height_mm));
+   rectangle.setAttribute('fill','#cce1ee');rectangle.setAttribute('stroke','#225170');
+   const title=document.createElementNS('http://www.w3.org/2000/svg','title');
+   title.textContent=room.name+' ('+room.area_sqm+' sqm)';rectangle.append(title);plot.append(rectangle);
+   roomList.append(el('li',room.name+' — '+room.area_sqm+' sqm, level 0'+(room.program_space_id?' (space '+room.program_space_id+')':'')));
+  }
+  list.append(el('h3','Room inventory'),roomList);
+  const warningList=el('ul','');for(const warning of data.warnings.slice(0,100))warningList.append(el('li',warning));
+  warnings.append(el('h3','Producer warnings'),warningList);
+  status.textContent='Read-only proposal '+data.proposal.name+'. Requested floors: '+data.proposal.requested_floors+'; represented floors: 1. Engineering approval: absent.';
+ }catch(error){status.textContent='Contract refused: '+error.message;}
+});
+
+function createBriefHistory(initial) {
+ let current = JSON.stringify(initial);
+ const past = [], future = [];
+ return {
+  current: () => JSON.parse(current),
+  commit: (next) => {
+   const encoded = JSON.stringify(next);
+   if(encoded === current) return false;
+   past.push(current);
+   if(past.length > 50) past.shift();
+   current = encoded;
+   future.length = 0;
+   return true;
+  },
+  undo: () => {
+   if(!past.length) return JSON.parse(current);
+   future.push(current);
+   current = past.pop();
+   return JSON.parse(current);
+  },
+  redo: () => {
+   if(!future.length) return JSON.parse(current);
+   past.push(current);
+   current = future.pop();
+   return JSON.parse(current);
+  },
+  canUndo: () => past.length > 0,
+  canRedo: () => future.length > 0,
+ };
+}
+let workingBrief = null, briefHistory = null;
+function updateBriefHistoryControls() {
+ document.getElementById('brief-undo').disabled = !briefHistory?.canUndo();
+ document.getElementById('brief-redo').disabled = !briefHistory?.canRedo();
+}
+function recordBriefEdit() {
+ if(workingBrief && briefHistory) briefHistory.commit(workingBrief);
+ updateBriefHistoryControls();
+}
+function validateBrief(value){
+ if(!value || typeof value !== 'object' || Array.isArray(value))throw Error('Expected a brief object');
+ const p=value.parameters;
+ if(typeof value.project_name !== 'string' || !value.project_name.trim() || value.project_name.length>200 || !p)throw Error('Invalid brief title');
+ if(!['Modern','Traditional','Industrial','Minimalist','Contemporary','Colonial','Mediterranean'].includes(p.style))throw Error('Unsupported style');
+ if(!Number.isFinite(p.area)||p.area<=0||p.area>10000000 || !Number.isSafeInteger(p.floor_count)||p.floor_count<1||p.floor_count>100 || !Number.isSafeInteger(p.room_count)||p.room_count<1||p.room_count>2000)throw Error('Invalid area or room/floor counts');
+ if(p.budget!=null&&(!Number.isFinite(p.budget)||p.budget<=0))throw Error('Invalid budget');
+ if(!Array.isArray(p.constraints)||p.constraints.length>64||p.constraints.some(x=>typeof x!=='string'||x.trim().length===0||x.length>1000))throw Error('Invalid text goals');
+ if(value.room_program){
+  const program=value.room_program;
+  if(!Array.isArray(program.spaces)||program.spaces.length!==p.room_count || !Array.isArray(program.relationships)||program.relationships.length>4096)throw Error('Room program does not match room count');
+  const keys=new Set();
+  for(const room of program.spaces){
+   if(!room||typeof room.space_id!=='string'||!room.space_id||room.space_id.length>64||!/^[a-z0-9-]+$/.test(room.space_id)||keys.has(room.space_id)||typeof room.name!=='string'||!room.name.trim()||room.name.length>160)throw Error('Invalid stable space ID or name');
+   keys.add(room.space_id);
+   if(!Number.isFinite(room.target_area_sqm)||room.target_area_sqm<=0||room.target_area_sqm>10000000)throw Error('Invalid space target');
+   if(room.min_area_sqm!==undefined && (!Number.isFinite(room.min_area_sqm)||room.min_area_sqm<=0||room.min_area_sqm>room.target_area_sqm))throw Error('Invalid minimum area');
+   if(room.max_area_sqm!==undefined && (!Number.isFinite(room.max_area_sqm)||room.max_area_sqm<room.target_area_sqm||room.max_area_sqm>10000000))throw Error('Invalid maximum area');
+   if(room.min_area_sqm!==undefined&&room.max_area_sqm!==undefined&&room.min_area_sqm>room.max_area_sqm)throw Error('Contradictory area range');
+   if(room.preferred_level_index!==undefined && (!Number.isSafeInteger(room.preferred_level_index)||room.preferred_level_index<0||room.preferred_level_index>=p.floor_count))throw Error('Invalid preferred level');
+  }
+  const pairs=new Set();
+  for(const edge of program.relationships){
+   if(!edge||!keys.has(edge.from_space_id)||!keys.has(edge.to_space_id)||edge.from_space_id===edge.to_space_id||!['prefer_adjacent','prefer_separate'].includes(edge.kind))throw Error('Relationship references invalid spaces');
+   const key=[edge.from_space_id,edge.to_space_id].sort().join('|');
+   if(pairs.has(key))throw Error('Duplicate or contradictory relationships');
+   pairs.add(key);
+  }
+ }
+ return value;
+}
+function summarizeRequestedLevels(brief){
+ validateBrief(brief);
+ const floorCount=brief.parameters.floor_count;
+ const levels=Array.from({length:floorCount},(_,index)=>({
+   levelIndex:index,spaceIds:[],requestedNetAreaSqm:0,
+ }));
+ const unassignedSpaceIds=[];
+ let targetNetAreaSqm=0;
+ for(const space of brief.room_program?.spaces??[]){
+   targetNetAreaSqm+=space.target_area_sqm;
+   if(space.preferred_level_index===undefined){
+     unassignedSpaceIds.push(space.space_id);
+   }else{
+     const row=levels[space.preferred_level_index];
+     row.spaceIds.push(space.space_id);
+     row.requestedNetAreaSqm+=space.target_area_sqm;
+   }
+ }
+ return {
+   kind:'architect_requested_floor_groups/0',
+   hasNamedProgram:Boolean(brief.room_program),
+   requestedFloors:floorCount,
+   representedConceptFloors:1,
+   levels,
+   unassignedSpaceIds,
+   targetNetAreaSqm,
+   exceedsOverallArea:targetNetAreaSqm>brief.parameters.area,
+   caveat:'Requested preferences only. No floor allocation, adjacency, circulation, safety or feasibility was solved.',
+ };
+}
+function renderRequestedFloors(){
+ const section=document.getElementById('floor-summary');
+ section.replaceChildren();
+ if(!workingBrief)return;
+ try {
+   const report=summarizeRequestedLevels(workingBrief);
+   section.append(el('h3','Requested floor preferences — not a floor plan'),
+     el('p',report.caveat));
+   if(!report.hasNamedProgram){
+     section.append(el('p','No named room program to allocate by preference.'));
+     return;
+   }
+   const list=el('ul','');
+   for(const row of report.levels){
+     list.append(el('li','Requested level '+row.levelIndex+': '+
+       row.spaceIds.length+' named spaces, '+row.requestedNetAreaSqm+
+       ' sqm net target ('+(row.spaceIds.join(', ')||'no preferred spaces')+').'));
+   }
+   section.append(list,el('p','No preferred floor: '+(report.unassignedSpaceIds.join(', ')||'none')));
+   if(report.exceedsOverallArea)
+     section.append(el('p','Requested net room area exceeds the total concept area; human redesign is required.'));
+ }catch{
+   section.append(el('p','Complete valid floor and area inputs before reviewing preferences.'));
+ }
+}
+function renderBriefSpaces(){
+ const area=document.getElementById('brief-spaces');
+ area.replaceChildren();
+ const spaces=workingBrief?.room_program?.spaces;
+ if(!spaces){area.append(el('p','No named program in this legacy brief. Existing Rust generator will remain in legacy mode.'));return;}
+ area.append(el('h3','Named spaces (identifiers remain unchanged)'));
+ spaces.forEach((room)=>{
+  const card=el('article','');card.append(el('p','Stable ID: '+room.space_id));
+  for(const [key,label] of [['name','Space name'],['target_area_sqm','Target sqm'],['min_area_sqm','Minimum sqm'],['max_area_sqm','Maximum sqm'],['preferred_level_index','Preferred floor index']]){
+   const wrapper=el('label',label),field=document.createElement('input');
+   field.type=key==='name'?'text':'number';field.maxLength=200;
+   if(field.type==='number'){field.step=key==='preferred_level_index'?'1':'any';field.min='0';}
+   field.value=room[key]??'';
+   field.addEventListener('input',()=>{
+    if(key==='name')room[key]=field.value;
+    else if(field.value==='')delete room[key];
+    else room[key]=Number(field.value);
+    recordBriefEdit();
+    document.getElementById('brief-status').textContent='Edited locally; not validated or saved.';
+    renderRequestedFloors();
+   });
+   wrapper.append(field);card.append(wrapper);
+  }
+  area.append(card);
+ });
+ area.append(el('p','Relationships are preserved exactly as imported, not mechanically checked or satisfied.'));
+}
+function renderBriefForm() {
+ if(!workingBrief) return;
+ const brief = workingBrief;
+ document.getElementById('brief-name').value = brief.project_name;
+ document.getElementById('brief-style').value = brief.parameters.style;
+ document.getElementById('brief-area').value = brief.parameters.area;
+ document.getElementById('brief-floors').value = brief.parameters.floor_count;
+ document.getElementById('brief-room-count').value = brief.parameters.room_count;
+ document.getElementById('brief-budget').value = brief.parameters.budget ?? '';
+ document.getElementById('brief-constraints').value = brief.parameters.constraints.join('\n');
+ renderBriefSpaces();
+ renderRequestedFloors();
+ updateBriefHistoryControls();
+}
+document.getElementById('brief-file').addEventListener('change',async(event)=>{
+ const status=document.getElementById('brief-status'),panel=document.getElementById('brief-editor');
+ panel.hidden=true;workingBrief=null;briefHistory=null;
+ updateBriefHistoryControls();
+ try {
+  const brief=validateBrief(await readJson(event.target.files[0]));
+  workingBrief=brief;briefHistory=createBriefHistory(brief);
+  renderBriefForm();
+  panel.hidden=false;
+  status.textContent='Brief imported into browser memory only. Source file unchanged.';
+ } catch(error){status.textContent='Brief refused: '+error.message;}
+});
+for(const [id,key] of [['brief-area','area'],['brief-floors','floor_count'],['brief-room-count','room_count']]){
+ document.getElementById(id).addEventListener('input',(event)=>{
+  if(!workingBrief)return;
+  workingBrief.parameters[key]=Number(event.target.value);
+  recordBriefEdit();
+  renderRequestedFloors();
+ });
+}
+document.getElementById('brief-name').addEventListener('input',(event)=>{
+ if(!workingBrief)return;
+ workingBrief.project_name=event.target.value;
+ recordBriefEdit();
+});
+document.getElementById('brief-style').addEventListener('change',(event)=>{
+ if(!workingBrief)return;
+ workingBrief.parameters.style=event.target.value;
+ recordBriefEdit();
+});
+document.getElementById('brief-budget').addEventListener('input',(event)=>{
+ if(!workingBrief)return;
+ if(event.target.value==='')delete workingBrief.parameters.budget;
+ else workingBrief.parameters.budget=Number(event.target.value);
+ recordBriefEdit();
+});
+document.getElementById('brief-constraints').addEventListener('input',(event)=>{
+ if(!workingBrief)return;
+ workingBrief.parameters.constraints=event.target.value.split(/\r?\n/).filter(Boolean);
+ recordBriefEdit();
+});
+for(const [control,direction] of [['brief-undo','undo'],['brief-redo','redo']]){
+ document.getElementById(control).addEventListener('click',()=>{
+  if(!briefHistory)return;
+  workingBrief=briefHistory[direction]();
+  renderBriefForm();
+  document.getElementById('brief-status').textContent='Brief history changed locally; review before any export.';
+ });
+}
+document.getElementById('brief-export').addEventListener('click',()=>{
+ const status=document.getElementById('brief-status');
+ try{
+  if(!workingBrief)throw Error('No brief loaded');
+  validateBrief(workingBrief);
+  const bytes=JSON.stringify(workingBrief,null,2)+'\n';
+  const url=URL.createObjectURL(new Blob([bytes],{type:'application/json'}));
+  const download=document.createElement('a');download.href=url;download.download='architect-reviewed-brief.json';
+  download.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  status.textContent='Browser download requested. Use Rust compare-concepts and validate-contract before accepting an exported concept.';
+ }catch(error){status.textContent='Export refused: '+error.message;}
+});
+</script>
+</body></html>

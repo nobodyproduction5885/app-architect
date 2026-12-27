@@ -1,0 +1,12 @@
+{
+  "project_name": "Legacy brief (no room program)",
+  "parameters": {
+    "style": "Modern",
+    "area": 100,
+    "floor_count": 1,
+    "room_count": 2,
+    "budget": null,
+    "sustainability_focus": false,
+    "constraints": []
+  }
+}

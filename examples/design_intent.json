@@ -1,0 +1,59 @@
+{
+  "project_name": "Small workshop concept",
+  "parameters": {
+    "style": "Industrial",
+    "area": 120,
+    "floor_count": 1,
+    "room_count": 4,
+    "budget": 150000,
+    "sustainability_focus": true,
+    "constraints": [
+      "Daylight desired on south-facing rooms",
+      "Allow future workshop expansion"
+    ]
+  },
+  "room_program": {
+    "spaces": [
+      {
+        "space_id": "workshop",
+        "name": "Workshop",
+        "target_area_sqm": 55,
+        "min_area_sqm": 40,
+        "max_area_sqm": 70
+      },
+      {
+        "space_id": "storage",
+        "name": "Storage",
+        "target_area_sqm": 25,
+        "min_area_sqm": 15,
+        "max_area_sqm": 35
+      },
+      {
+        "space_id": "office",
+        "name": "Office",
+        "target_area_sqm": 20,
+        "min_area_sqm": 15,
+        "max_area_sqm": 25
+      },
+      {
+        "space_id": "washroom",
+        "name": "Washroom",
+        "target_area_sqm": 10,
+        "min_area_sqm": 8,
+        "max_area_sqm": 18
+      }
+    ],
+    "relationships": [
+      {
+        "from_space_id": "workshop",
+        "to_space_id": "storage",
+        "kind": "prefer_adjacent"
+      },
+      {
+        "from_space_id": "office",
+        "to_space_id": "washroom",
+        "kind": "prefer_separate"
+      }
+    ]
+  }
+}
