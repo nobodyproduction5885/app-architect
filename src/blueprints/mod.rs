@@ -4,7 +4,6 @@
 use crate::core::{AppError, Point2D, Result};
 use crate::drafting::{Drawing2D, Element2D};
 use crate::modeling::Model3D;
-use printpdf::*;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -286,161 +285,81 @@ impl Blueprint {
         }
     }
 
-    /// Export blueprint as PDF
+    /// Write a one-page blueprint without a PDF parser or imported documents.
     fn export_pdf(&self) -> Result<Vec<u8>> {
-        use std::io::BufWriter;
+        use pdf_writer::{Content, Name, Pdf, Rect, Ref, Str};
 
-        // Create a new PDF document
-        let (doc, page1, layer1) = PdfDocument::new(
-            &self.title_block.drawing_title,
-            Mm(210.0), // A4 width
-            Mm(297.0), // A4 height
-            "Layer 1",
-        );
-
-        let current_layer = doc.get_page(page1).get_layer(layer1);
-
-        // Add title block information
-        let font = doc.add_builtin_font(BuiltinFont::Helvetica)?;
-        current_layer.use_text(
-            &self.title_block.drawing_title,
-            14.0,
-            Mm(10.0),
-            Mm(280.0),
-            &font,
-        );
-        current_layer.use_text(
+        fn mm(value: f64) -> Result<f32> {
+            let points = (value * 72.0 / 25.4) as f32;
+            if !points.is_finite() || points.abs() > 1_000_000.0 {
+                return Err(AppError::InvalidInput("Invalid PDF coordinate".into()));
+            }
+            Ok(points)
+        }
+        let (width, height) = self.paper_size.dimensions_mm();
+        let (pages, page, font, stream) = (Ref::new(2), Ref::new(3), Ref::new(4), Ref::new(5));
+        let mut pdf = Pdf::new();
+        pdf.catalog(Ref::new(1)).pages(pages);
+        pdf.pages(pages).kids([page]).count(1);
+        {
+            let mut sheet = pdf.page(page);
+            sheet.parent(pages).contents(stream);
+            sheet.media_box(Rect::new(0.0, 0.0, mm(width)?, mm(height)?));
+            sheet.resources().fonts().pair(Name(b"F1"), font);
+        }
+        pdf.type1_font(font)
+            .base_font(Name(b"Helvetica"))
+            .encoding_predefined(Name(b"WinAnsiEncoding"));
+        let mut content = Content::new();
+        if let Some(view) = self.viewports.first() {
+            content.set_line_width(1.0);
+            content.rect(
+                mm(view.position.x)?,
+                mm(view.position.y)?,
+                mm(view.width)?,
+                mm(view.height)?,
+            );
+            content.stroke();
+        }
+        let mut label = |value: &str, size: f32, x: f64, y: f64| -> Result<()> {
+            let (encoded, _, lossy) = encoding_rs::WINDOWS_1252.encode(value);
+            if lossy {
+                return Err(AppError::Pdf(
+                    "Label cannot be represented by the built-in font. Use SVG for Unicode labels."
+                        .into(),
+                ));
+            }
+            content.begin_text();
+            content.set_font(Name(b"F1"), size);
+            content.next_line(mm(x)?, mm(y)?);
+            content.show(Str(&encoded));
+            content.end_text();
+            Ok(())
+        };
+        label(&self.title_block.drawing_title, 14.0, 10.0, height - 17.0)?;
+        label(
             &format!("Scale: {}", self.title_block.scale_text),
             10.0,
-            Mm(10.0),
-            Mm(270.0),
-            &font,
-        );
-        current_layer.use_text(
+            10.0,
+            height - 27.0,
+        )?;
+        label(
             &format!("Type: {}", self.blueprint_type_to_string()),
             10.0,
-            Mm(10.0),
-            Mm(260.0),
-            &font,
-        );
-        current_layer.use_text(
+            10.0,
+            height - 37.0,
+        )?;
+        label(
             &format!("Date: {}", self.title_block.date),
             10.0,
-            Mm(10.0),
-            Mm(250.0),
-            &font,
-        );
-
-        // Draw viewport border
-        if let Some(viewport) = self.viewports.first() {
-            // Draw simple rectangle using lines
-            let border_color = Color::Rgb(Rgb::new(0.0, 0.0, 0.0, None));
-            current_layer.set_outline_color(border_color);
-            current_layer.set_outline_thickness(1.0);
-
-            // Top line
-            current_layer.add_line(Line {
-                points: vec![
-                    (
-                        Point::new(
-                            Mm(viewport.position.x as f32),
-                            Mm(viewport.position.y as f32),
-                        ),
-                        false,
-                    ),
-                    (
-                        Point::new(
-                            Mm((viewport.position.x + viewport.width) as f32),
-                            Mm(viewport.position.y as f32),
-                        ),
-                        false,
-                    ),
-                ],
-                is_closed: false,
-            });
-
-            // Right line
-            current_layer.add_line(Line {
-                points: vec![
-                    (
-                        Point::new(
-                            Mm((viewport.position.x + viewport.width) as f32),
-                            Mm(viewport.position.y as f32),
-                        ),
-                        false,
-                    ),
-                    (
-                        Point::new(
-                            Mm((viewport.position.x + viewport.width) as f32),
-                            Mm((viewport.position.y + viewport.height) as f32),
-                        ),
-                        false,
-                    ),
-                ],
-                is_closed: false,
-            });
-
-            // Bottom line
-            current_layer.add_line(Line {
-                points: vec![
-                    (
-                        Point::new(
-                            Mm((viewport.position.x + viewport.width) as f32),
-                            Mm((viewport.position.y + viewport.height) as f32),
-                        ),
-                        false,
-                    ),
-                    (
-                        Point::new(
-                            Mm(viewport.position.x as f32),
-                            Mm((viewport.position.y + viewport.height) as f32),
-                        ),
-                        false,
-                    ),
-                ],
-                is_closed: false,
-            });
-
-            // Left line
-            current_layer.add_line(Line {
-                points: vec![
-                    (
-                        Point::new(
-                            Mm(viewport.position.x as f32),
-                            Mm((viewport.position.y + viewport.height) as f32),
-                        ),
-                        false,
-                    ),
-                    (
-                        Point::new(
-                            Mm(viewport.position.x as f32),
-                            Mm(viewport.position.y as f32),
-                        ),
-                        false,
-                    ),
-                ],
-                is_closed: false,
-            });
+            10.0,
+            height - 47.0,
+        )?;
+        for item in &self.annotations {
+            label(&item.text, 8.0, item.position.x, item.position.y)?;
         }
-
-        // Add annotations
-        for annotation in &self.annotations {
-            current_layer.use_text(
-                &annotation.text,
-                8.0,
-                Mm(annotation.position.x as f32),
-                Mm(annotation.position.y as f32),
-                &font,
-            );
-        }
-
-        // Save the PDF to bytes
-        let mut bytes = Vec::new();
-        {
-            let mut writer = BufWriter::new(&mut bytes);
-            doc.save(&mut writer)?;
-        }
-        Ok(bytes)
+        pdf.stream(stream, &content.finish());
+        Ok(pdf.finish())
     }
 
     /// Deliberately refuse fake DWG exports: DWG is a binary CAD format.
@@ -480,7 +399,6 @@ impl Blueprint {
         }
     }
 }
-
 
 fn escape_xml(value: &str) -> String {
     value
@@ -591,6 +509,20 @@ mod tests {
     fn dwg_never_masquerades_as_valid_cad() {
         let blueprint = Blueprint::new("Test", BlueprintType::FloorPlan);
         assert!(blueprint.export(ExportFormat::DWG).is_err());
+    }
+
+    #[test]
+    fn pdf_output_has_a_complete_page_and_safe_labels() {
+        let mut b = Blueprint::new("Test", BlueprintType::FloorPlan);
+        b.title_block.drawing_title = "West (A) \\ East".into();
+        let bytes = b.export(ExportFormat::PDF).expect("export");
+        assert!(bytes.starts_with(b"%PDF-"));
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("/MediaBox"));
+        assert!(text.contains("startxref"));
+        assert!(text.trim_end().ends_with("%%EOF"));
+        b.title_block.drawing_title = "校舎".into();
+        assert!(b.export(ExportFormat::PDF).is_err());
     }
 
     #[test]

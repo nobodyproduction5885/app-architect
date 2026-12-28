@@ -15,7 +15,7 @@ pub enum AppError {
     Serialization(#[from] serde_json::Error),
 
     #[error("PDF error: {0}")]
-    Pdf(#[from] printpdf::Error),
+    Pdf(String),
 
     #[error("Invalid input: {0}")]
     InvalidInput(String),

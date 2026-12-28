@@ -15,4 +15,5 @@ once_cell = "1.19"
 tiny_http = "0.12"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
-printpdf = "0.7"
+pdf-writer = "0.16"
+encoding_rs = "0.8"
