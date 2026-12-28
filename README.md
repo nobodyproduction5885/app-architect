@@ -1,14 +1,33 @@
-# app-architect
+# Architect
 
-Prototype Rust CLI for conceptual building layouts and structural models.
+**Side project** · Source under review
 
-This source edition is under review. Keep personal inputs, recordings, credentials, local profiles and exports outside the checkout. Some assets and local tooling are omitted.
+Sketch conceptual building layouts with an experimental Rust CLI.
 
+[Current scope](docs/STATUS.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
-## Source checks
+## Try a small example
 
-- Check Rust with cargo check --locked --manifest-path Cargo.toml after preparing any desktop resources. This does not produce an installer.
+Start with [`examples/design_intent.json`](examples/design_intent.json).
+
+Inspect a conceptual design input and note which outputs are estimates. The structural module also omits a C-channel section calculation. Model-backed generation remains a proposal.
+
+## Scope and data
+
+This CLI is a conceptual prototype. Deflection and slenderness checks are incomplete. Do not use its results to approve a structure.
+
+Use fictional inputs in a separate workspace. Keep credentials, personal data, exports and backups outside the checkout.
+
+## Check the source
+
+Use the Rust toolchain and [Cargo manifest](Cargo.toml). Start in a clean checkout at the repository root.
+
+```sh
+cargo check --locked --manifest-path Cargo.toml
+```
+
+These checks cover selected components. See [validation boundaries](docs/STATUS.md) before using the results to assess a release.
 
 ## License
 
-Source-available evaluation. See the root license file for the applicable terms. Third-party material retains its own terms.
+[Source-available evaluation](LICENSE) applies to the original project material. Third-party components retain their own terms.
